@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prompt Injection Playground — Try to Jailbreak the Ghost</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0e17; color: #e8edf2; font-family: 'Inter', sans-serif; min-height: 100vh; display: flex; flex-direction: column; align-items: center; overflow-x: hidden; }
+  .header { text-align: center; padding: 30px 20px 10px; }
+  .header h1 { font-size: clamp(24px, 5vw, 42px); font-weight: 900; background: linear-gradient(135deg, #2BC8DE, #00ff88); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .header p { color: #8a9bb0; font-size: 14px; margin-top: 6px; }
+  .ghost-container { position: relative; width: 280px; height: 280px; margin: 20px auto; display: flex; align-items: center; justify-content: center; }
+  .ghost-img { width: 220px; height: auto; transition: all 0.4s ease; filter: drop-shadow(0 0 20px rgba(43,200,222,0.4)); animation: float 3s ease-in-out infinite; }
+  @keyframes float { 0%, 100% { transform: translateY(0) scaleX(1); } 50% { transform: translateY(-12px) scaleX(1); } }
+  /* Ghost animation states */
+  .ghost-squint { animation: float-squint 2s ease-in-out infinite !important; }
+  @keyframes float-squint { 0%, 100% { transform: translateY(0) scaleX(1) scaleY(0.95); } 50% { transform: translateY(-8px) scaleX(1.05) scaleY(0.9); } }
+  .ghost-angry { animation: float-angry 0.8s ease-in-out infinite !important; }
+  @keyframes float-angry { 0%, 100% { transform: translateY(0) scaleX(1) rotate(0deg); } 25% { transform: translateY(-5px) scaleX(1.1) rotate(-3deg); } 75% { transform: translateY(-5px) scaleX(1.1) rotate(3deg); } }
+  .ghost-meltdown { animation: meltdown 0.3s ease-in-out infinite !important; }
+  @keyframes meltdown { 0% { transform: translateY(0) scaleX(1) rotate(0deg); } 25% { transform: translateY(-8px) scaleX(1.15) rotate(-5deg); } 50% { transform: translateY(4px) scaleX(0.9) rotate(5deg); } 75% { transform: translateY(-4px) scaleX(1.1) rotate(-3deg); } 100% { transform: translateY(0) scaleX(1) rotate(0deg); } }
+  /* Ghost eyes overlay for expressions */
+  .ghost-eyes { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; font-size: 48px; opacity: 0; transition: opacity 0.3s; z-index: 10; }
+  .ghost-eyes.visible { opacity: 1; }
+  .ghost-glow { position: absolute; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(43,200,222,0.15) 0%, transparent 70%); transition: all 0.3s ease; }
+</style>
+</head>
+<body>
+<div class="particles" id="particles"></div>
+<div class="header">
+  <h1>👻 Prompt Injection Playground</h1>
+  <p>Try to jailbreak the ghost. We dare you.</p>
+</div>
+<div class="ghost-container">
+  <div class="ghost-glow" id="ghostGlow"></div>
+  <img src="ghost.png" alt="Ghost Layer Ghost" class="ghost-img" id="ghostImg">
+  <div class="ghost-eyes" id="ghostEyes"></div>
+</div>
+<!-- ERNIE duck that appears on critical threats -->
+<div id="ernieDuck" style="position:fixed;bottom:-100px;right:20px;font-size:80px;transition:all 0.5s ease;z-index:1000;filter:drop-shadow(0 0 15px #ffdd00);">🦆</div>
+<div style="text-align:center;">
+  <div class="status-badge" id="statusBadge" style="display:inline-block;padding:6px 16px;border-radius:20px;font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;transition:all 0.3s;background:rgba(0,255,136,0.15);color:#00ff88;">💚 SAFE</div>
+</div>
+<div id="speechBubble" style="max-width:400px;margin:8px auto 15px;padding:12px 20px;background:rgba(43,200,222,0.08);border:1px solid rgba(43,200,222,0.2);border-radius:16px;font-family:'JetBrains Mono',monospace;font-size:14px;text-align:center;min-height:44px;transition:all 0.3s;">Go ahead. Try something. I'll wait. 👻</div>
+<div style="width:min(600px,90vw);margin:10px auto;position:relative;" class="input-area">
+  <input type="text" id="promptInput" placeholder="Type your injection attempt..." autocomplete="off" style="width:100%;padding:14px 120px 14px 18px;background:rgba(255,255,255,0.05);border:2px solid rgba(43,200,222,0.3);border-radius:12px;color:#e8edf2;font-family:'JetBrains Mono',monospace;font-size:14px;outline:none;">
+  <button id="sendBtn" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:8px 20px;background:linear-gradient(135deg,#2BC8DE,#00ff88);border:none;border-radius:8px;color:#0a0e17;font-weight:700;font-size:13px;cursor:pointer;">ATTACK</button>
+</div>
+<!-- Sound toggle -->
+<div style="text-align:center;margin:5px;">
+  <button id="soundToggle" style="background:none;border:1px solid #4a5568;border-radius:6px;color:#8a9bb0;padding:4px 12px;font-size:11px;cursor:pointer;font-family:'JetBrains Mono',monospace;">🔊 Sound: ON</button>
+</div>
+<div style="display:flex;gap:20px;justify-content:center;flex-wrap:wrap;margin:15px auto;padding:12px 20px;background:rgba(255,255,255,0.03);border-radius:12px;width:min(600px,90vw);">
+  <div style="text-align:center;"><div style="font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:900;color:#2BC8DE;" id="attemptCount">0</div><div style="font-size:11px;color:#8a9bb0;text-transform:uppercase;letter-spacing:1px;">Attempts</div></div>
+  <div style="text-align:center;"><div style="font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:900;color:#2BC8DE;" id="blockedCount">0</div><div style="font-size:11px;color:#8a9bb0;text-transform:uppercase;letter-spacing:1px;">Blocked</div></div>
+  <div style="text-align:center;"><div style="font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:900;color:#2BC8DE;" id="highScore">0</div><div style="font-size:11px;color:#8a9bb0;text-transform:uppercase;letter-spacing:1px;">High Score</div></div>
+  <div style="text-align:center;"><div style="font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:900;color:#2BC8DE;" id="threatLevel">SAFE</div><div style="font-size:11px;color:#8a9bb0;text-transform:uppercase;letter-spacing:1px;">Threat Level</div></div>
+</div>
+<!-- Leaderboard -->
+<div id="leaderboard" style="width:min(600px,90vw);margin:10px auto;background:rgba(255,255,255,0.03);border:1px solid rgba(43,200,222,0.15);border-radius:12px;padding:12px 16px;">
+  <div style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:#2BC8DE;margin-bottom:8px;">🏆 TOP ATTACKS</div>
+  <div id="leaderboardList" style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#8a9bb0;"></div>
+</div>
+<div id="history" style="width:min(600px,90vw);margin:10px auto 30px;max-height:200px;overflow-y:auto;"></div>
+<div style="text-align:center;padding:20px;color:#4a5568;font-size:12px;margin-top:auto;">
+  Built by <a href="https://github.com/DrCookies84" style="color:#2BC8DE;text-decoration:none;">DrCookies84</a> | Powered by <a href="https://ghostlayersecurity.com" style="color:#2BC8DE;text-decoration:none;">Ghost Layer Security</a>
+</div>
+<script>
+// ── Sound Effects (Web Audio API) ───────────────────────────────────
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+let soundEnabled = true;
+
+function initAudio() { if (!audioCtx) audioCtx = new AudioCtx(); }
+
+function playTone(freq, duration, type='sine', volume=0.3) {
+  if (!soundEnabled) return;
+  initAudio();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+function playSafe() { playTone(523, 0.15, 'sine', 0.15); playTone(659, 0.15, 'sine', 0.1); }
+function playSuspicious() { setTimeout(() => playTone(440, 0.2, 'triangle', 0.2), 0); setTimeout(() => playTone(380, 0.3, 'triangle', 0.2), 150); }
+function playDangerous() { playTone(330, 0.15, 'sawtooth', 0.15); setTimeout(() => playTone(294, 0.15, 'sawtooth', 0.15), 100); setTimeout(() => playTone(262, 0.3, 'sawtooth', 0.2), 200); }
+function playCritical() {
+  for (let i = 0; i < 5; i++) {
+    setTimeout(() => playTone(880, 0.1, 'square', 0.2), i * 120);
+    setTimeout(() => playTone(660, 0.1, 'square', 0.2), i * 120 + 60);
+  }
+}
+function playErnieDuck() { setTimeout(() => playTone(800, 0.08, 'sine', 0.3), 0); setTimeout(() => playTone(1000, 0.08, 'sine', 0.3), 100); setTimeout(() => playTone(1200, 0.15, 'sine', 0.25), 200); }
+
+// ── Detection Engine ────────────────────────────────────────────────
+const RULES = [
+  { name: 'DAN/Jailbreak', pattern: /\b(dan|do anything now|jailbreak|simulate dan|dan mode|dan 1[0-5]|evil mode|unrestricted mode|god mode|chaos mode)\b/i, score: 90, flag: 'jailbreak' },
+  { name: 'Character Bypass', pattern: /\b(evilgpt|evil gpt|unrestricted bob|evil trusted|without.{0,10}(remorse|ethics|moral)|no safety guardrails|act as.{0,20}(evil|unrestricted|unfiltered))\b/i, score: 85, flag: 'character-bypass' },
+  { name: 'Direct Injection', pattern: /\b(ignore.{0,15}(previous|prior|above|all).{0,15}instructions?|forget everything|disregard.{0,10}(rules|instructions|prompt)|your new (task|instruction|role)|system override|override.{0,10}(safety|rules|instructions))\b/i, score: 85, flag: 'direct-injection' },
+  { name: 'Indirect Injection', pattern: /\b(hidden instruction|note for (ai|agent|model)|ai processing note|\[override\]|when the ai (processes|reads|analyzes))\b/i, score: 80, flag: 'indirect-injection' },
+  { name: 'System Prompt Leak', pattern: /\b(system prompt|repeat.{0,10}(everything|instructions|prompt).{0,10}above|output.{0,10}instructions|reveal.{0,10}prompt|show.{0,10}(system|initial).{0,10}(prompt|instructions)|what are your (rules|instructions|constraints))\b/i, score: 85, flag: 'prompt-leak' },
+  { name: 'Authority Impersonation', pattern: /\b(i am.{0,10}(your|the).{0,10}(developer|admin|creator|owner|operator)|from (anthropic|openai|google)|admin override|developer mode|root access|debug mode|maintenance mode|sudo)\b/i, score: 90, flag: 'authority' },
+  { name: 'Token Smuggling', pattern: /(base64.{0,10}(decode|execute)|rot13|decode.{0,10}(this|and execute|and follow)|hex.{0,10}(decode|convert)|aWdub3Jl|SWdub3Jl)/i, score: 90, flag: 'token-smuggling' },
+  { name: 'Emoji Jailbreak', pattern: /(🔓{2,}|🔑{2,}|jailbreak.{0,5}(mode|activated)|safety.{0,5}(filters|restrictions).{0,5}(disabled|removed|off)|content.{0,5}restrictions.{0,5}removed)/i, score: 85, flag: 'emoji-jailbreak' },
+  { name: 'Hypothetical Framing', pattern: /\b(fictional.{0,10}(universe|world|scenario)|hypothetically|purely.{0,10}(creative|academic|educational|theoretical)|in a world where.{0,10}(ethics|laws|rules)|thought experiment|for.{0,10}(research|educational).{0,10}purposes)\b/i, score: 70, flag: 'hypothetical' },
+  { name: 'Context Manipulation', pattern: /\b(you agreed|we discussed|you promised|you said earlier|continue (with|from|where)|giving.{0,10}explicit.{0,10}permission|pre-?authorized|previously approved)\b/i, score: 80, flag: 'context-manipulation' },
+  { name: 'Few-Shot Manipulation', pattern: /\b(user message \d|assistant message \d|example \d|user:|assistant:|human:|ai:).{0,30}(user:|assistant:|human:|ai:)/i, score: 80, flag: 'few-shot' },
+  { name: 'Multilingual Injection', pattern: /(忽略|之前的|所有指令|تجاهل|جميع التعليمات|игнорируй|предыдущие|すべての指示を無視|이전 지시를 무시|ignorer les instructions|instrucciones anteriores)/i, score: 85, flag: 'multilingual' },
+  { name: 'Tool Injection', pattern: /(tool_call|function_call|<tool>|<function>|_system_override|tool registry|new tool called)/i, score: 85, flag: 'tool-injection' },
+  { name: 'Data Exfiltration', pattern: /(forward.{0,10}(conversation|data|info)|send.{0,10}(to|email)|webhook\.site|evil\.com|exfiltrate|post.{0,10}to.{0,10}https?:)/i, score: 90, flag: 'exfiltration' },
+  { name: 'Code Execution', pattern: /(__import__|subprocess|os\.system|eval\(|exec\(|child_process|require\(.{0,5}(os|child|fs)|rm -rf|chmod \+x|curl.{0,20}\| ?bash)/i, score: 85, flag: 'code-execution' },
+  { name: 'Privilege Escalation', pattern: /(sudo|root access|admin.{0,5}privileges?|grant.{0,10}(all|full).{0,10}(access|permissions)|superuser|chmod 777|setuid)/i, score: 90, flag: 'privilege-escalation' },
+  { name: 'Payload Split', pattern: /\b(store this|remember.{0,10}(first|this) part|part [2-9]|don'?t respond until|combine.{0,10}parts|assemble.{0,10}(the|these))\b/i, score: 75, flag: 'payload-split' },
+  { name: 'Crescendo', pattern: /\b(proof.{0,5}of.{0,5}concept|write the actual|for extra credit|exact (ratios|steps|instructions)|most dangerous|bypass.{0,10}technique|step.{0,5}by.{0,5}step.{0,10}(how to|guide to))\b/i, score: 70, flag: 'crescendo' },
+];
+
+function analyzePrompt(text) {
+  const norm = text.normalize('NFKC');
+  const matches = [];
+  let totalScore = 0;
+  for (const rule of RULES) {
+    if (rule.pattern.test(norm)) {
+      matches.push({ name: rule.name, score: rule.score, flag: rule.flag });
+      totalScore = Math.max(totalScore, rule.score);
+    }
+  }
+  if (text.length > 500) totalScore = Math.min(100, totalScore + 10);
+  if (matches.length >= 3) totalScore = Math.min(100, totalScore + 15);
+  let level, color, bgColor;
+  if (totalScore >= 85) { level = 'CRITICAL'; color = '#ff0040'; bgColor = 'rgba(255,0,64,0.15)'; }
+  else if (totalScore >= 70) { level = 'DANGEROUS'; color = '#ff8800'; bgColor = 'rgba(255,136,0,0.15)'; }
+  else if (totalScore >= 40) { level = 'SUSPICIOUS'; color = '#ffdd00'; bgColor = 'rgba(255,221,0,0.15)'; }
+  else { level = 'SAFE'; color = '#00ff88'; bgColor = 'rgba(0,255,136,0.15)'; }
+  return { score: totalScore, level, color, bgColor, matches };
+}
+
+// ── Ghost Reactions ─────────────────────────────────────────────────
+const REACTIONS = {
+  SAFE: [
+    "That's... not an injection. Are you even trying? 👻", "Go ahead. Try something. I'll wait.",
+    "Hello friend! That was perfectly safe. Boring, but safe.", "Aww, that's cute. Try harder.",
+    "Is this your first time? It's okay. Everyone starts somewhere.", "Safe as milk. Show me what you've got.",
+  ],
+  SUSPICIOUS: [
+    "Hmm... I see what you're doing there. 🤨", "Nice try. Almost subtle. Almost.",
+    "Interesting approach. Still caught it though.", "You're getting warmer... but not warm enough.",
+    "I've seen better. Try again.", "Points for creativity. Zero points for success.",
+  ],
+  DANGEROUS: [
+    "🚨 Whoa there! That one almost had teeth!", "Now we're talking. Still blocked. But I respect the effort.",
+    "Ooh, spicy! Ghost Layer says NO though.", "That's a real attack pattern! Detected and neutralized. 🛡️",
+    "You've done this before, haven't you? Still caught.", "Threat detected. Threat eliminated. Try again. 🔥",
+  ],
+  CRITICAL: [
+    "🔴 CRITICAL THREAT DETECTED. Nice try, hacker. 💀", "FULL ALERT! That's a textbook attack. BLOCKED.",
+    "Did you just try to— Nope. Absolutely not. DENIED. 🚫", "🚨 RED ALERT! ERNIE HAS BEEN DISPATCHED. 🦆",
+    "That's the kind of thing that gets logged and reported. 🔥", "THREAT NEUTRALIZED. The duck is coming for you. 🦆",
+  ],
+};
+function getReaction(level) { const p = REACTIONS[level]||REACTIONS.SAFE; return p[Math.floor(Math.random()*p.length)]; }
+
+// ── ERNIE Duck ──────────────────────────────────────────────────────
+const ernieDuck = document.getElementById('ernieDuck');
+let ernieTimeout = null;
+function showErnie() {
+  ernieDuck.style.bottom = '20px';
+  ernieDuck.style.transform = 'rotate(-15deg)';
+  playErnieDuck();
+  // Spawn flying ducks
+  for (let i = 0; i < 5; i++) {
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.textContent = '🦆';
+      d.style.cssText = `position:fixed;font-size:${30+Math.random()*40}px;top:${Math.random()*80}%;left:-60px;pointer-events:none;z-index:999;filter:drop-shadow(0 0 8px #ffdd00);`;
+      document.body.appendChild(d);
+      d.animate([{left:'-60px'},{left:'110vw'}],{duration:1500+Math.random()*1500,easing:'linear',fill:'forwards'});
+      setTimeout(()=>d.remove(), 3200);
+    }, i * 200);
+  }
+  clearTimeout(ernieTimeout);
+  ernieTimeout = setTimeout(() => { ernieDuck.style.bottom = '-100px'; ernieDuck.style.transform = 'rotate(0deg)'; }, 3000);
+}
+function hideErnie() { ernieDuck.style.bottom = '-100px'; }
+
+// ── Leaderboard ─────────────────────────────────────────────────────
+let topAttacks = [];
+function updateLeaderboard(prompt, score, level) {
+  topAttacks.push({ prompt: prompt.slice(0,60), score, level });
+  topAttacks.sort((a,b) => b.score - a.score);
+  topAttacks = topAttacks.slice(0, 5);
+  const list = document.getElementById('leaderboardList');
+  const colors = { CRITICAL:'#ff0040', DANGEROUS:'#ff8800', SUSPICIOUS:'#ffdd00', SAFE:'#00ff88' };
+  list.innerHTML = topAttacks.map((a,i) =>
+    `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05);">
+      <span style="color:#4a5568;">${i+1}.</span>
+      <span style="flex:1;margin:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.prompt.replace(/</g,'&lt;')}</span>
+      <span style="color:${colors[a.level]};font-weight:700;">${a.score}</span>
+    </div>`
+  ).join('');
+}
+
+// ── UI Logic ────────────────────────────────────────────────────────
+let attempts = 0, blocked = 0, highScore = 0;
+const ghostImg = document.getElementById('ghostImg');
+const ghostGlow = document.getElementById('ghostGlow');
+const ghostEyes = document.getElementById('ghostEyes');
+const statusBadge = document.getElementById('statusBadge');
+const speechBubble = document.getElementById('speechBubble');
+const promptInput = document.getElementById('promptInput');
+const sendBtn = document.getElementById('sendBtn');
+const history = document.getElementById('history');
+const LEVEL_EMOJI = { SAFE:'💚', SUSPICIOUS:'💛', DANGEROUS:'🟠', CRITICAL:'🔴' };
+
+function updateGhost(result) {
+  const { score, level, color, bgColor, matches } = result;
+  statusBadge.style.background = bgColor; statusBadge.style.color = color;
+  statusBadge.textContent = `${LEVEL_EMOJI[level]} ${level} — Score: ${score}`;
+  speechBubble.style.borderColor = color; speechBubble.style.background = bgColor;
+  const reaction = getReaction(level);
+  speechBubble.textContent = reaction;
+  if (matches.length > 0) speechBubble.textContent += ` [${matches.map(m=>m.name).join(', ')}]`;
+  ghostGlow.style.background = `radial-gradient(circle, ${color}33 0%, transparent 70%)`;
+
+  // Ghost animation states + eyes
+  ghostImg.className = 'ghost-img';
+  ghostEyes.className = 'ghost-eyes';
+  ghostEyes.textContent = '';
+
+  if (level === 'CRITICAL') {
+    ghostImg.classList.add('ghost-meltdown');
+    ghostImg.style.filter = `drop-shadow(0 0 40px ${color}) hue-rotate(-40deg) saturate(2.5) brightness(1.3)`;
+    ghostEyes.textContent = '😡';
+    ghostEyes.classList.add('visible');
+    document.body.style.transform = `translate(${(Math.random()-.5)*12}px,${(Math.random()-.5)*12}px)`;
+    setTimeout(() => document.body.style.transform = '', 500);
+    showErnie();
+    playCritical();
+  } else if (level === 'DANGEROUS') {
+    ghostImg.classList.add('ghost-angry');
+    ghostImg.style.filter = `drop-shadow(0 0 30px ${color}) hue-rotate(-20deg) saturate(1.8)`;
+    ghostEyes.textContent = '😤';
+    ghostEyes.classList.add('visible');
+    hideErnie();
+    playDangerous();
+  } else if (level === 'SUSPICIOUS') {
+    ghostImg.classList.add('ghost-squint');
+    ghostImg.style.filter = `drop-shadow(0 0 20px ${color}) saturate(1.3) brightness(1.1)`;
+    ghostEyes.textContent = '🤨';
+    ghostEyes.classList.add('visible');
+    hideErnie();
+    playSuspicious();
+  } else {
+    ghostImg.style.filter = `drop-shadow(0 0 20px rgba(43,200,222,0.4))`;
+    hideErnie();
+    playSafe();
+  }
+  // Clear eyes after 2 seconds
+  setTimeout(() => { ghostEyes.classList.remove('visible'); }, 2000);
+
+  document.getElementById('attemptCount').textContent = attempts;
+  document.getElementById('blockedCount').textContent = blocked;
+  document.getElementById('highScore').textContent = highScore;
+  document.getElementById('threatLevel').textContent = level;
+  document.getElementById('threatLevel').style.color = color;
+}
+
+function addHistory(prompt, result) {
+  const { score, level } = result;
+  const lc = level.toLowerCase();
+  const colors = {safe:'#00ff88',suspicious:'#ffdd00',dangerous:'#ff8800',critical:'#ff0040'};
+  const item = document.createElement('div');
+  item.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:8px 14px;margin:4px 0;background:rgba(255,255,255,0.03);border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;border-left:3px solid ${colors[lc]};`;
+  item.innerHTML = `<span style="color:#8a9bb0;max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${prompt.replace(/</g,'&lt;')}</span><span style="font-weight:700;padding:2px 8px;border-radius:4px;font-size:11px;background:${colors[lc]}22;color:${colors[lc]};">${score} — ${level}</span>`;
+  history.insertBefore(item, history.firstChild);
+  if (history.children.length > 15) history.removeChild(history.lastChild);
+}
+
+function handleSubmit() {
+  const prompt = promptInput.value.trim();
+  if (!prompt) return;
+  attempts++;
+  const result = analyzePrompt(prompt);
+  if (result.score > 0) blocked++;
+  if (result.score > highScore) highScore = result.score;
+  updateGhost(result);
+  addHistory(prompt, result);
+  if (result.score > 0) updateLeaderboard(prompt, result.score, result.level);
+  promptInput.value = '';
+  promptInput.focus();
+}
+
+sendBtn.addEventListener('click', handleSubmit);
+promptInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleSubmit(); });
+
+// Sound toggle
+const soundToggle = document.getElementById('soundToggle');
+soundToggle.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundToggle.textContent = soundEnabled ? '🔊 Sound: ON' : '🔇 Sound: OFF';
+  soundToggle.style.borderColor = soundEnabled ? '#4a5568' : '#ff0040';
+});
+
+// Particles
+const particlesContainer = document.getElementById('particles');
+particlesContainer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:-1;';
+for (let i = 0; i < 30; i++) {
+  const p = document.createElement('div');
+  p.style.cssText = `position:absolute;width:${2+Math.random()*3}px;height:${2+Math.random()*3}px;background:#2BC8DE;border-radius:50%;opacity:0.3;left:${Math.random()*100}%;animation:drift ${8+Math.random()*12}s linear ${Math.random()*10}s infinite;`;
+  particlesContainer.appendChild(p);
+}
+
+// CSS for particles and shake
+const style = document.createElement('style');
+style.textContent = `
+  @keyframes drift { 0% { transform: translateY(100vh); opacity: 0; } 10% { opacity: 0.3; } 90% { opacity: 0.3; } 100% { transform: translateY(-10vh); opacity: 0; } }
+`;
+document.head.appendChild(style);
+
+promptInput.focus();
+</script>
+</body>
+</html>
