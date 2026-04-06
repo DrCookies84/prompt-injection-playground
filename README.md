@@ -6,7 +6,7 @@ An interactive web game where you attempt prompt injection attacks against a cut
 
 > Think you can break AI security? The ghost disagrees. 
 
-**[Play Live Demo →](https://drcookies84.github.io/prompt-injection-playground)**
+**[▶️ Play Live Demo →](https://drcookies84.github.io/prompt-injection-playground)**
 
 ---
 
